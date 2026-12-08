@@ -14,6 +14,16 @@ The analysis uses temperature, moisture, pH, pile age, material quantities, and 
 
 The Datacake integration currently generates recommendations in the service logs; publishing those recommendations back to Datacake is not implemented.
 
+## System architecture
+
+```mermaid
+flowchart LR
+    ThingsBoard[ThingsBoard] -->|telemetry| MoniCompost[MoniCompost]
+    Datacake[Datacake] -->|telemetry| MoniCompost
+    MoniCompost -->|recommendations| ThingsBoard
+    MoniCompost -->|observations| FarmCalendar[Farm Calendar]
+```
+
 ## Requirements
 
 - Python 3.11 or later

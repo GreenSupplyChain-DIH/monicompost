@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class CompostAttributes(BaseModel):
@@ -25,9 +25,7 @@ class CompostPileCreate(CompostPileBase):
 
 class CompostPileRead(CompostPileBase):
     id: int
-
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ObservationBase(BaseModel):
@@ -47,6 +45,4 @@ class ObservationCreate(ObservationBase):
 
 class ObservationOut(ObservationBase):
     id: int
-
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)

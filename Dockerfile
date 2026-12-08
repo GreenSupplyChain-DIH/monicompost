@@ -1,13 +1,6 @@
 FROM python:3.12 AS builder
 
-ARG DEBIAN_FRONTEND=noninteractive
-
-RUN set -x && \
-    apt-get update -q && \
-    apt-get install -yq --no-install-recommends && \
-    apt-get autoremove -yq && \
-    apt-get clean -q && rm -rf /var/lib/apt/lists/* && \
-    find / -name '*.py[co]' -delete
+RUN find / -name '*.py[co]' -delete
 
 COPY requirements.txt ./
 

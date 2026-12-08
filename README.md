@@ -1,122 +1,130 @@
 # MoniCompost
 
-Analyze compost pile telemetry and turn it into practical, day-to-day recommendations.
+MoniCompost is a FastAPI service that analyzes compost-pile telemetry and produces operational recommendations. It can read sensor data from ThingsBoard or Datacake, estimate the composting phase, and optionally send observations to a Farm Calendar service.
 
-MoniCompost ingests sensor data (e.g., temperature, moisture, oxygen), evaluates compost health, and provides actionable guidance to help maintain optimal decomposition conditions. It can also integrate recommendations with farm calendar workflows.
+The analysis uses temperature, moisture, pH, pile age, material quantities, and a weather forecast. Recommendations are heuristic guidance; verify them against local conditions and expert advice before acting.
 
----
+## What it does
 
-## Features
+- Exposes an HTTP API for pile records and monitoring jobs.
+- Runs an analysis immediately when a monitoring job is created, then schedules it daily at 23:00.
+- Calculates compost phase and suggests actions based on telemetry and weather.
+- Posts ThingsBoard recommendations back to the corresponding asset.
+- Can send telemetry observations to Farm Calendar and records failed submissions in the local database.
 
-- **Telemetry ingestion** for compost pile sensor streams
-- **Health analysis** based on compost process signals
-- **Actionable recommendations** (turn pile, add water, add dry carbon, etc.)
-- **Optional farm calendar integration** to schedule interventions
-- **Container-friendly deployment** with Docker support
-- **Template-driven reporting/output** (Mako)
+The Datacake integration currently generates recommendations in the service logs; publishing those recommendations back to Datacake is not implemented.
 
----
+## Requirements
 
-## Quick Start
+- Python 3.11 or later
+- pip
+- Credentials and access to any external services you intend to use
+- Docker and Docker Compose (optional)
 
-### Prerequisites
-
-- Python 3.10+ (recommended)
-- `pip` (or your preferred Python package manager)
-- Optional: Docker
-
-### 1) Clone the repository
+## Run locally
 
 ```bash
 git clone https://github.com/fedjo/monicompost.git
 cd monicompost
-```
 
-### 2) Create and activate a virtual environment
-
-```bash
 python -m venv .venv
-source .venv/bin/activate   # macOS/Linux
-# .venv\Scripts\activate    # Windows PowerShell
 ```
 
-### 3) Install dependencies
-
-If your project uses a requirements file:
+Activate the virtual environment:
 
 ```bash
-pip install -r requirements.txt
+source .venv/bin/activate
 ```
 
-If you use `pyproject.toml`, install accordingly (example):
+In Windows PowerShell, use:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install the dependencies and create your local configuration:
 
 ```bash
-pip install -e .
+python -m pip install -r requirements.txt
+cp env.example .env
 ```
 
-### 4) Configure environment
+Edit `.env` and set the credentials and service URLs for the integrations you plan to use. The example file contains placeholders only. The default database is a SQLite file named `db.sqlite` in the working directory.
 
-Create a local environment file (example):
+Start the API:
 
 ```bash
-cp .env.example .env
+python run.py
 ```
 
-Set values for data sources, thresholds, and optional calendar integration credentials.
+The startup script runs database migrations and serves the API on `http://localhost:8000`. Interactive API documentation is available at `http://localhost:8000/docs`; `GET /ping` is a simple health check.
 
-### 5) Run MoniCompost
+## Configuration
 
-Use your project’s main entrypoint (examples):
+| Variable | Purpose |
+| --- | --- |
+| `DB_URL` | SQLAlchemy database URL. Defaults to `sqlite:///./db.sqlite`. |
+| `THINGSBOARD_URL`, `THINGSBOARD_USERNAME`, `THINGSBOARD_PASSWORD` | ThingsBoard server and login credentials. |
+| `DATACAKE_URL`, `DATACAKE_API_KEY` | Datacake GraphQL endpoint and API key. |
+| `FARM_CALENDAR_URL`, `FC_USERNAME`, `FC_PASSWORD` | Farm Calendar service URL and credentials. |
+| `COMPOST_OPERATION_ID` | Farm Calendar compost operation used when sending observations. |
+| `WEATHER_SERVICE_URL` | Base URL for the weather forecast service. |
+
+The ThingsBoard device IDs/telemetry keys and Datacake device names/fields are currently configured in `app/config.py`. Configure these values for your own installation before enabling monitoring.
+
+## API overview
+
+The service also publishes an OpenAPI specification at `/openapi.json`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/ping` | Health check. |
+| `POST` | `/piles/` | Create a compost-pile record. |
+| `GET` | `/thingsboard/monitor/{asset_id}` | Start immediate and daily monitoring for a ThingsBoard asset. |
+| `GET` | `/thingsboard/cancel/{asset_id}` | Cancel its scheduled monitoring job. |
+| `POST` | `/datacake/monitor/{workspace_id}` | Start immediate and daily monitoring for a Datacake workspace. |
+| `GET` | `/datacake/cancel/{workspace_id}` | Cancel its scheduled monitoring job. |
+
+For example, create a pile record with:
 
 ```bash
-python -m monicompost
-# or
-python scripts/run_analysis.py
+curl -X POST http://localhost:8000/piles/ \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "North pile",
+    "ext_id": "pile-001",
+    "start_date": "2025-01-15T00:00:00",
+    "greens": 120,
+    "browns": 240,
+    "latitude": 40.0,
+    "longitude": -3.0
+  }'
 ```
 
-### 6) Run with Docker (optional)
+Datacake monitoring requires a JSON body with `start_date` (Unix timestamp in milliseconds), `greens`, `browns`, `latitude`, and `longitude`. ThingsBoard monitoring reads pile metadata and sensor associations from the configured ThingsBoard asset.
 
-Build and run:
+**Deployment note:** API routes do not currently require authentication. Do not expose this service directly to an untrusted network; place it behind an appropriately secured gateway or restrict network access.
+
+## Run with Docker Compose
+
+Create and configure `.env` as described above, then run:
 
 ```bash
-docker build -t monicompost:latest .
-docker run --rm --env-file .env monicompost:latest
+docker compose up --build
 ```
 
-If your workflow needs mounted files (e.g., configs/reports), add `-v` mounts accordingly.
+The API is available on port `8000`. Compose mounts the host `data/` directory at `/monicompost/data`; to keep the SQLite database in that mounted directory, set `DB_URL=sqlite:////monicompost/data/db.sqlite` in the container environment.
 
----
+## Development
 
-## Example Recommendation Output
+There is no automated test suite in the repository yet. A basic syntax check can be run with:
 
-MoniCompost may produce recommendations like:
+```bash
+python -m compileall -q app run.py
+```
 
-- “Temperature has remained above 68°C for 3 hours — **turn pile within 12 hours**.”
-- “Moisture trend is below target — **add water (~15–20 L) and recheck in 4 hours**.”
-- “Oxygen recovery is slow after turning — **increase bulking agent ratio**.”
-
----
-
-## Roadmap Ideas
-
-- Adaptive thresholding from historical pile behavior
-- Recommendation confidence scoring
-- Multi-pile dashboarding
-- Native integrations with additional farm management systems
-- SMS/WhatsApp alert channels
-
----
-
-## Contributing
-
-Contributions are welcome. Please open an issue or pull request with:
-
-1. Problem statement
-2. Proposed change
-3. Testing notes
-
----
+Please include a description of the change and any manual or automated checks performed when opening a pull request.
 
 ## License
 
-Licensed under Apache-2.0
+MoniCompost is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
